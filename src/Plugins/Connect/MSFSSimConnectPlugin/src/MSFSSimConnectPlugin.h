@@ -118,6 +118,8 @@ private:
     void updateReplaySensorFrequency() noexcept;
     void updateReplaySensorPeriod(::SIMCONNECT_PERIOD period) noexcept;
     void resetEventStates(ResetReason reason) noexcept;
+    void sendFrameData() noexcept;
+    void processGateDepartureSensor(double groundVelocity, bool onGround, bool pushbackActive) noexcept;
 
     // Returns the configuration index that refers to the Sky Dolly specific client SimConnect.cfg configuration
     DWORD getConfigurationIndex() const noexcept;
@@ -126,6 +128,7 @@ private:
 
 private slots:
     void processSimConnectEvent() noexcept;
+    void updateGateDepartureMonitoring() noexcept;
     void emitActiveAction() noexcept;
 };
 

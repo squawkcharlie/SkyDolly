@@ -55,7 +55,7 @@ endif()
 add_compile_definitions(QT_DISABLE_DEPRECATED_BEFORE=0x060800)
  
 # Qt
-find_package(Qt6 REQUIRED COMPONENTS Widgets Sql LinguistTools)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Sql)
 
 # 3rd Party
 # ordered-map (Tessil)

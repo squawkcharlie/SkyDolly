@@ -69,6 +69,7 @@
 #include <PluginManager/Connect/FlightSimulatorShortcuts.h>
 #include "SimVar/SimulationVariables.h"
 #include "SimVar/SimConnectType.h"
+#include "SimVar/Sensor/SimConnectGateDepartureSensor.h"
 #include "Event/SimConnectEvent.h"
 #include "Event/EventStateHandler.h"
 #include "Event/InputEvent.h"
@@ -86,6 +87,21 @@ namespace
     constexpr DWORD UserAirplaneRadiusMeters {0};
     // Initial keyboard shortcut / action repeat interval [milliseconds]
     constexpr int InitialRepeatActionInterval {256};
+
+    // "Pause_EX1" system event flags
+    constexpr DWORD PauseStateFlagPause {0x1};
+    constexpr DWORD PauseStateFlagPauseWithSound {0x2};
+    // Pause notifications received shortly after Sky Dolly itself (un-)paused
+    // the simulator or started a replay are echoes and ignored [milliseconds]
+    constexpr qint64 PauseEchoIgnoreMSec {1000};
+
+    // Gate departure detection (auto-record)
+    // The aircraft must be parked (on ground, below this speed) for at least ...
+    constexpr double ParkedMaxGroundSpeedKnots {0.5};
+    // ... this many consecutive sensor samples (1 sample per second) to arm the trigger
+    constexpr int ParkedSamplesToArm {5};
+    // Recording starts once the aircraft moves faster than this (or a pushback is active)
+    constexpr double DepartureGroundSpeedKnots {1.0};
 }
 
 struct SkyConnectPrivate
@@ -120,6 +136,19 @@ struct SkyConnectPrivate
     double currentAltitudeAboveGroundMinusCenterGravity {0.0};
     double currentAltitudeOffset {currentAltitudeAboveGroundMinusCenterGravity};
     bool altitudeAboveGroundSensorEnabled {false};
+
+    // Frame coalescing: when several "frame" events are queued they are combined into one
+    // single update, with an up-to-date timestamp (smoother replay, less SimConnect traffic)
+    bool pendingFrame {false};
+
+    // Pause handling
+    int lastSimulatorPaused {-1};
+    QElapsedTimer pauseEchoTimer;
+
+    // Gate departure (auto-record)
+    ::SIMCONNECT_PERIOD currentGateDepartureSensorPeriod {::SIMCONNECT_PERIOD_NEVER};
+    int parkedSamples {0};
+    bool gateDepartureArmed {false};
 };
 
 // PUBLIC
@@ -274,6 +303,7 @@ void MSFSSimConnectPlugin::onRecordingPaused(Initiator initiator, bool enable) n
     updateRecordingFrequency();
     switch (initiator) {
     case Initiator::App:
+        d->pauseEchoTimer.start();
         d->eventStateHandler->pauseSimulation(enable);
         break;
     case Initiator::FlightSimulator:
@@ -353,6 +383,8 @@ bool MSFSSimConnectPlugin::onStartReplay(std::int64_t currentTimestamp) noexcept
         }
     }
     resetEventStates(ResetReason::StartReplay);
+    d->pendingFrame = false;
+    d->pauseEchoTimer.start();
     return result == S_OK;
 }
 
@@ -582,6 +614,8 @@ bool MSFSSimConnectPlugin::connectWithSim() noexcept
     const bool ok = result == S_OK;
     if (ok) {
         createAiObjects();
+        // Defer until the connection state has been updated
+        QTimer::singleShot(0, this, &MSFSSimConnectPlugin::updateGateDepartureMonitoring);
     }
     return ok;
 }
@@ -646,6 +680,10 @@ void MSFSSimConnectPlugin::frenchConnection() noexcept
             this, &MSFSSimConnectPlugin::onPluginSettingsChanged);
     connect(&d->repeatActionTimer, &QTimer::timeout,
             this, &MSFSSimConnectPlugin::emitActiveAction);
+    connect(this, &SkyConnectIntf::stateChanged,
+            this, &MSFSSimConnectPlugin::updateGateDepartureMonitoring);
+    connect(&d->pluginSettings, &ConnectPluginBaseSettings::changed,
+            this, &MSFSSimConnectPlugin::updateGateDepartureMonitoring);
 }
 
 bool MSFSSimConnectPlugin::reconnectWithSim() noexcept
@@ -664,6 +702,14 @@ bool MSFSSimConnectPlugin::closeConnection() noexcept
         d->simConnectAi = nullptr;
     }
 
+    d->currentGateDepartureSensorPeriod = ::SIMCONNECT_PERIOD_NEVER;
+    d->currentRequestPeriod = ::SIMCONNECT_PERIOD_NEVER;
+    d->currentSensorPeriod = ::SIMCONNECT_PERIOD_NEVER;
+    d->subscribedToSimulatedFrameEvent = false;
+    d->pendingFrame = false;
+    d->lastSimulatorPaused = -1;
+    d->gateDepartureArmed = false;
+    d->parkedSamples = 0;
     if (d->simConnectHandle != nullptr) {
         d->inputEvent->clear(d->simConnectHandle);
         result = ::SimConnect_Close(d->simConnectHandle);
@@ -701,6 +747,7 @@ void MSFSSimConnectPlugin::setupRequestData() noexcept
     SimConnectVariables::addToDataDefinition(d->simConnectHandle);
     // Sensors
     SimConnectReplaySensor::addToDataDefinition(d->simConnectHandle);
+    SimConnectGateDepartureSensor::addToDataDefinition(d->simConnectHandle, Enum::underly(SimConnectType::DataDefinition::GateDepartureSensor));
 
     ::SimConnect_AddToDataDefinition(d->simConnectHandle, Enum::underly(SimConnectType::DataDefinition::InitialPosition), "Initial Position", nullptr, ::SIMCONNECT_DATATYPE_INITPOSITION);
 
@@ -864,18 +911,35 @@ void CALLBACK MSFSSimConnectPlugin::dispatch(::SIMCONNECT_RECV *receivedData, [[
             break;
 
         case SimConnectEvent::Event::Pause:
+        {
 #ifdef DEBUG
-            qDebug() << "MSFSSimConnectPlugin::dispatch: SIMCONNECT_RECV_ID_EVENT: PAUSE event:" << evt->dwData;
+            qDebug() << "MSFSSimConnectPlugin::dispatch: SIMCONNECT_RECV_ID_EVENT: PAUSE_EX1 event:" << evt->dwData;
 #endif
+            // MSFS 2024 sends frequent "pause" notifications (active pause, internal "sim pause"
+            // while menus / cameras / loading are active): only a *full* pause is relevant
+            const bool paused = (evt->dwData & (::PauseStateFlagPause | ::PauseStateFlagPauseWithSound)) != 0;
+            const int previous = skyConnect->d->lastSimulatorPaused;
+            skyConnect->d->lastSimulatorPaused = paused ? 1 : 0;
+            if (previous == skyConnect->d->lastSimulatorPaused) {
+                // No actual change
+                break;
+            }
+            if (!skyConnect->d->pluginSettings.isFollowSimulatorPauseEnabled()) {
+                break;
+            }
+            if (skyConnect->d->pauseEchoTimer.isValid() && skyConnect->d->pauseEchoTimer.elapsed() < ::PauseEchoIgnoreMSec) {
+                // Echo of our own pause request (or of starting the replay)
+                break;
+            }
             // We ignore the first "unpause" event (which is always
             // sent by MSFS after the initial connect), as we explicitly pause the replay after having
             // loaded a flight: we simply do this by assuming that no "unpause" would normally be sent
             // at the very beginning (timestamp 0) of the replay
-            if (evt->dwData > 0 || skyConnect->getCurrentTimestamp() > 0) {
-                const bool enable = evt->dwData != 0;
-                skyConnect->setPaused(Initiator::FlightSimulator, enable);
+            if (paused || skyConnect->getCurrentTimestamp() > 0) {
+                skyConnect->setPaused(Initiator::FlightSimulator, paused);
             }
             break;
+        }
 
         case SimConnectEvent::Event::Crashed:
 #ifdef DEBUG
@@ -1245,6 +1309,13 @@ void CALLBACK MSFSSimConnectPlugin::dispatch(::SIMCONNECT_RECV *receivedData, [[
             }
             break;
         }
+        case SimConnectType::DataRequest::GateDepartureSensor:
+        {
+            const auto sensor = reinterpret_cast<const SimConnectGateDepartureSensor *>(&objectData->dwData);
+            skyConnect->processGateDepartureSensor(sensor->groundVelocity, sensor->simOnGround != 0,
+                                                   sensor->pushbackState != SimConnectGateDepartureSensor::NoPushback);
+            break;
+        }
         case SimConnectType::DataRequest::ReplaySensor:
         {
             if (!skyConnect->isInRecordingState()) {
@@ -1269,16 +1340,8 @@ void CALLBACK MSFSSimConnectPlugin::dispatch(::SIMCONNECT_RECV *receivedData, [[
 
     case ::SIMCONNECT_RECV_ID_EVENT_FRAME:
     {
-        const Connect::State state = skyConnect->getState();
-        if (state == Connect::State::Replay) {
-            skyConnect->replay();
-        } else if (state == Connect::State::Recording) {
-            const std::int64_t currentTimeStamp = skyConnect->getCurrentTimestamp();
-            if (!skyConnect->sendAircraftData(currentTimeStamp, TimeVariableData::Access::Linear, AircraftSelection::All)) {
-                // Connection error
-                skyConnect->stopRecording();
-            }
-        }
+        // Processed once all pending messages have been dispatched (see processSimConnectEvent)
+        skyConnect->d->pendingFrame = true;
         break;
     }
 
@@ -1351,9 +1414,93 @@ void CALLBACK MSFSSimConnectPlugin::dispatch(::SIMCONNECT_RECV *receivedData, [[
 
 void MSFSSimConnectPlugin::processSimConnectEvent() noexcept
 {
+    if (d->simConnectHandle == nullptr) {
+        return;
+    }
     updateCurrentTimestamp();
     // Process system events
     ::SimConnect_CallDispatch(d->simConnectHandle, MSFSSimConnectPlugin::dispatch, this);
+    if (d->pendingFrame) {
+        d->pendingFrame = false;
+        sendFrameData();
+    }
+}
+
+void MSFSSimConnectPlugin::sendFrameData() noexcept
+{
+    const Connect::State state = getState();
+    if (state == Connect::State::Replay) {
+        // Use the most recent timestamp for this frame (and not the one taken before
+        // dispatching possibly many queued messages): avoids jitter
+        updateCurrentTimestamp();
+        replay();
+    } else if (state == Connect::State::Recording) {
+        const std::int64_t currentTimeStamp = getCurrentTimestamp();
+        if (!sendAircraftData(currentTimeStamp, TimeVariableData::Access::Linear, AircraftSelection::All)) {
+            // Connection error
+            stopRecording();
+        }
+    }
+}
+
+void MSFSSimConnectPlugin::updateGateDepartureMonitoring() noexcept
+{
+    if (d->simConnectHandle == nullptr) {
+        return;
+    }
+    // Only observe the aircraft while connected and idle (not recording, not replaying)
+    const bool monitor = d->pluginSettings.isAutoRecordOnGateDepartureEnabled() && getState() == Connect::State::Connected;
+    const auto period = monitor ? ::SIMCONNECT_PERIOD_SECOND : ::SIMCONNECT_PERIOD_NEVER;
+    if (d->currentGateDepartureSensorPeriod != period) {
+        const HRESULT result = ::SimConnect_RequestDataOnSimObject(
+            d->simConnectHandle, Enum::underly(SimConnectType::DataRequest::GateDepartureSensor),
+            Enum::underly(SimConnectType::DataDefinition::GateDepartureSensor),
+            ::SIMCONNECT_OBJECT_ID_USER, period, ::SIMCONNECT_DATA_REQUEST_FLAG_DEFAULT
+        );
+        if (result == S_OK) {
+            d->currentGateDepartureSensorPeriod = period;
+        }
+        // Always start disarmed: the aircraft first needs to be seen parked
+        d->gateDepartureArmed = false;
+        d->parkedSamples = 0;
+#ifdef DEBUG
+        qDebug() << "MSFSSimConnectPlugin::updateGateDepartureMonitoring: monitoring:" << monitor;
+#endif
+    }
+}
+
+void MSFSSimConnectPlugin::processGateDepartureSensor(double groundVelocity, bool onGround, bool pushbackActive) noexcept
+{
+    if (!d->pluginSettings.isAutoRecordOnGateDepartureEnabled() || getState() != Connect::State::Connected) {
+        return;
+    }
+    if (!onGround) {
+        // In flight (e.g. started in the air): never auto-record, wait until parked
+        d->gateDepartureArmed = false;
+        d->parkedSamples = 0;
+        return;
+    }
+    if (!d->gateDepartureArmed) {
+        if (groundVelocity < ::ParkedMaxGroundSpeedKnots && !pushbackActive) {
+            ++d->parkedSamples;
+            if (d->parkedSamples >= ::ParkedSamplesToArm) {
+                d->gateDepartureArmed = true;
+#ifdef DEBUG
+                qDebug() << "MSFSSimConnectPlugin::processGateDepartureSensor: aircraft parked, auto-record ARMED";
+#endif
+            }
+        } else {
+            d->parkedSamples = 0;
+        }
+    } else if (groundVelocity >= ::DepartureGroundSpeedKnots || pushbackActive) {
+        d->gateDepartureArmed = false;
+        d->parkedSamples = 0;
+#ifdef DEBUG
+        qDebug() << "MSFSSimConnectPlugin::processGateDepartureSensor: gate departure detected, START recording, speed:" << groundVelocity << "pushback:" << pushbackActive;
+#endif
+        // Goes through the main window, exactly like the "record" shortcut
+        emit actionActivated(FlightSimulatorShortcuts::Action::Record);
+    }
 }
 
 void MSFSSimConnectPlugin::emitActiveAction() noexcept

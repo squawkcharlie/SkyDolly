@@ -207,6 +207,17 @@ void Aircraft::clear() noexcept
     invalidateDuration();
 }
 
+void Aircraft::shrinkToFit() noexcept
+{
+    d->position.shrinkToFit();
+    d->attitude.shrinkToFit();
+    d->engine.shrinkToFit();
+    d->primaryFlightControl.shrinkToFit();
+    d->secondaryFlightControl.shrinkToFit();
+    d->aircraftHandle.shrinkToFit();
+    d->light.shrinkToFit();
+}
+
 bool Aircraft::operator==(const Aircraft &rhs) const noexcept
 {
     return this->d->id == rhs.d->id;

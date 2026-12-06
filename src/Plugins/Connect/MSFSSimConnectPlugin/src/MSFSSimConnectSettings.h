@@ -62,6 +62,20 @@ public:
     ConnectionType getConnectionType() const noexcept;
     void setConnectionType(ConnectionType connectionType) noexcept;
 
+    /*!
+     * Returns whether recording is to be started automatically as soon as the user aircraft
+     * starts moving away from its parking position (pushback or taxi out).
+     */
+    bool isAutoRecordOnGateDepartureEnabled() const noexcept;
+    void setAutoRecordOnGateDepartureEnabled(bool enable) noexcept;
+
+    /*!
+     * Returns whether replay/recording is paused whenever the flight simulator is paused
+     * (ESC menu / pause key). Active pause and the MSFS 2024 internal "sim pause" are ignored.
+     */
+    bool isFollowSimulatorPauseEnabled() const noexcept;
+    void setFollowSimulatorPauseEnabled(bool enable) noexcept;
+
 protected:
     void addSettingsExtn(Settings::KeyValues &keyValues) const noexcept override;
     void addKeysWithDefaultsExtn(Settings::KeysWithDefaults &keysWithDefaults) const noexcept override;

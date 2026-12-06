@@ -40,6 +40,7 @@
 #include <Kernel/Const.h>
 #include <Kernel/SampleRate.h>
 #include <Kernel/Settings.h>
+#include <Kernel/System.h>
 #include <Model/Logbook.h>
 #include <Model/Flight.h>
 #include <Model/FlightData.h>
@@ -72,6 +73,9 @@ namespace
     constexpr int SimulationTimeUpdateBaseIntervalMSec = 60 * 1000;
     // Minimum simulation time update interval
     constexpr int MinimumSimulationTimeUpdateIntervalMSec = 16;
+
+    // Delay before freed memory is handed back to the OS (coalesces multiple triggers)
+    constexpr int MemoryReleaseDelayMSec = 1500;
 }
 
 struct AbstractSkyConnectPrivate
@@ -79,6 +83,8 @@ struct AbstractSkyConnectPrivate
     AbstractSkyConnectPrivate() noexcept
     {
         reconnectTimer.setSingleShot(true);
+        memoryReleaseTimer.setSingleShot(true);
+        memoryReleaseTimer.setInterval(::MemoryReleaseDelayMSec);
         updateSimulationTimeUpdateInterval();
         retryConnectPeriods = SkyMath::calculateFibonacci<::NofRetryConnectPeriods>(::NofRetryConnectPeriods);
 #ifdef DEBUG
@@ -91,6 +97,7 @@ struct AbstractSkyConnectPrivate
     Flight &currentFlight {Logbook::getInstance().getCurrentFlight()};
     QTimer reconnectTimer;
     QTimer simulationTimeUpdateTimer;
+    QTimer memoryReleaseTimer;
     std::size_t reconnectAttempt {0};
     std::array<int, ::NofRetryConnectPeriods> retryConnectPeriods {};
     std::int64_t currentTimestamp {0};
@@ -261,6 +268,9 @@ void AbstractSkyConnect::stopRecording() noexcept
     onStopRecording();
     auto &aircraft = d->currentFlight.getUserAircraft();
     aircraft.invalidateDuration();
+    // Recorded sample vectors grow by doubling: release the unused capacity
+    aircraft.shrinkToFit();
+    d->memoryReleaseTimer.start();
     // Only go into "recording stopped" state once the aircraft duration has been invalidated, in
     // order to properly update the total flight duration
     Connect::State state = isConnected() ? Connect::State::Connected : Connect::State::Disconnected;
@@ -330,6 +340,8 @@ void AbstractSkyConnect::stopReplay() noexcept
     updateUserAircraftFreeze();
     // Reset simulation rate
     sendSimulationEvent(SimulationEvent::SimulationRate, 1.0f);
+    // Hand back memory that was used during replay
+    d->memoryReleaseTimer.start();
 }
 
 bool AbstractSkyConnect::isReplaying() const noexcept
@@ -792,6 +804,14 @@ void AbstractSkyConnect::frenchConnection() noexcept
             this, &AbstractSkyConnect::onReconnectTimer);
     connect(&(d->simulationTimeUpdateTimer), &QTimer::timeout,
             this, &AbstractSkyConnect::updateSimulationTime);
+    connect(&(d->memoryReleaseTimer), &QTimer::timeout,
+            this, []() { System::releaseUnusedMemory(); });
+    // Whenever another flight is loaded or the current flight is cleared the previous
+    // flight data has been freed: give that memory back to the operating system
+    connect(&(d->currentFlight), &Flight::flightRestored,
+            &(d->memoryReleaseTimer), [this]() { d->memoryReleaseTimer.start(); });
+    connect(&(d->currentFlight), &Flight::cleared,
+            &(d->memoryReleaseTimer), [this]() { d->memoryReleaseTimer.start(); });
 }
 
 bool AbstractSkyConnect::hasRecordingStarted() const noexcept

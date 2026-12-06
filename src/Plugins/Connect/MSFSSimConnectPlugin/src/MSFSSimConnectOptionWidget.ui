@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>369</width>
-    <height>82</height>
+    <height>140</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -27,6 +27,26 @@
       <widget class="QComboBox" name="connectionComboBox"/>
      </item>
     </layout>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="autoRecordCheckBox">
+     <property name="text">
+      <string>&amp;Automatically start recording when the aircraft leaves the gate (pushback or taxi out)</string>
+     </property>
+     <property name="toolTip">
+      <string>While connected and idle, Sky Dolly watches the aircraft. Once it has been parked on the ground for a few seconds, recording starts automatically as soon as it begins to move (pushback, GSX pushback or taxi). Re-arms after the aircraft is parked again.</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="followPauseCheckBox">
+     <property name="text">
+      <string>&amp;Pause replay and recording when MSFS is paused</string>
+     </property>
+     <property name="toolTip">
+      <string>Only a full simulator pause (ESC menu, pause key) is followed. Active pause and MSFS 2024 internal pause notifications are ignored, which avoids the replay flipping between pause and play.</string>
+     </property>
+    </widget>
    </item>
    <item>
     <layout class="QHBoxLayout" name="horizontalLayout" stretch="1,0">

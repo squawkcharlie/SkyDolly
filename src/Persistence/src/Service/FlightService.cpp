@@ -26,6 +26,7 @@
 #include <cstdint>
 
 #include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QSqlError>
 
 #include <Model/Logbook.h>
@@ -114,6 +115,9 @@ bool FlightService::restoreFlight(std::int64_t id, Flight &flight) noexcept
         ok = d->flightDao->get(id, flightData);
         emit flight.flightRestored(flight.getId());
         db.rollback();
+        // Release SQLite page cache memory used while loading the (potentially large) flight
+        QSqlQuery shrinkQuery {db};
+        shrinkQuery.exec("PRAGMA shrink_memory;");
 #ifdef DEBUG
     } else {
         qDebug() << "FlightService::restore: SQL error:" << db.lastError().text() << "- error code:" << db.lastError().nativeErrorCode();
