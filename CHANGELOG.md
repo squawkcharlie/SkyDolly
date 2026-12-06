@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.20.0 (MSFS 2024 community update)
+
+### New Features
+- Auto-record on gate departure: optionally start recording automatically once the parked aircraft starts moving (pushback, GSX pushback or taxi out)
+  * Settings > Flight Simulator; re-arms whenever the aircraft is parked again for a few seconds
+- Option to (not) follow the flight simulator pause
+
+### Improvements
+- Built against the MSFS 2024 SimConnect SDK
+- Smoother replay: queued "frame" events are coalesced into a single update using a fresh timestamp
+- MSFS 2024: replay no longer flips between pause and play; only a full simulator pause (Pause_EX1) is followed, echoes of own pause requests are ignored
+- Lower memory usage: no vtable pointer per recorded sample, unused vector capacity is released after recording and loading
+- Memory is handed back to Windows after a replay ends, after a recording and when another flight is loaded or the flight is cleared (heap compaction, working set trim, SQLite cache release)
+
 ## 0.20.0
 
 ### New Features

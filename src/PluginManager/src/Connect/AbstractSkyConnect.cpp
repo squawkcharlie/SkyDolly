@@ -805,7 +805,13 @@ void AbstractSkyConnect::frenchConnection() noexcept
     connect(&(d->simulationTimeUpdateTimer), &QTimer::timeout,
             this, &AbstractSkyConnect::updateSimulationTime);
     connect(&(d->memoryReleaseTimer), &QTimer::timeout,
-            this, []() { System::releaseUnusedMemory(); });
+            this, [this]() {
+                // Never trim while recording or replaying (could cause a short hitch);
+                // stopping the recording / replay triggers the release again anyway
+                if (!isActive()) {
+                    System::releaseUnusedMemory();
+                }
+            });
     // Whenever another flight is loaded or the current flight is cleared the previous
     // flight data has been freed: give that memory back to the operating system
     connect(&(d->currentFlight), &Flight::flightRestored,

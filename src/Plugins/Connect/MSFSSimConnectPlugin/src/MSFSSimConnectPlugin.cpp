@@ -158,6 +158,13 @@ MSFSSimConnectPlugin::MSFSSimConnectPlugin(QObject *parent) noexcept
       d {std::make_unique<SkyConnectPrivate>()}
 {
     frenchConnection();
+    // Auto-record needs an active connection to observe the aircraft: connect right away
+    // (once the plugin settings have been restored); failed attempts are retried periodically
+    QTimer::singleShot(2000, this, [this]() {
+        if (d->pluginSettings.isAutoRecordOnGateDepartureEnabled() && !isConnectedWithSim()) {
+            tryConnectAndSetup();
+        }
+    });
 }
 
 MSFSSimConnectPlugin::~MSFSSimConnectPlugin() noexcept
