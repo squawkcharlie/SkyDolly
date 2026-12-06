@@ -76,6 +76,14 @@ public:
     bool isFollowSimulatorPauseEnabled() const noexcept;
     void setFollowSimulatorPauseEnabled(bool enable) noexcept;
 
+    /*!
+     * Returns whether the replayed user aircraft altitude is corrected while on the ground,
+     * based on the measured height above ground (useful when the scenery elevation differs
+     * from the recording). Off by default: the recorded altitude is replayed as is.
+     */
+    bool isGroundAltitudeCorrectionEnabled() const noexcept;
+    void setGroundAltitudeCorrectionEnabled(bool enable) noexcept;
+
 protected:
     void addSettingsExtn(Settings::KeyValues &keyValues) const noexcept override;
     void addKeysWithDefaultsExtn(Settings::KeysWithDefaults &keysWithDefaults) const noexcept override;

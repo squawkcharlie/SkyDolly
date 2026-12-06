@@ -102,6 +102,12 @@ namespace
     constexpr int ParkedSamplesToArm {5};
     // Recording starts once the aircraft moves faster than this (or a pushback is active)
     constexpr double DepartureGroundSpeedKnots {1.0};
+
+    // Ground altitude correction: fraction of the measured error corrected per frame (damping),
+    // maximum correction [feet] and decay factor per frame once airborne
+    constexpr double AltitudeCorrectionGain {0.25};
+    constexpr double MaxAltitudeCorrectionFeet {30.0};
+    constexpr double AltitudeCorrectionDecay {0.9};
 }
 
 struct SkyConnectPrivate
@@ -134,7 +140,10 @@ struct SkyConnectPrivate
     bool subscribedToSimulatedFrameEvent {false};
     // ASRA - Active Sending Runway Alignment
     double currentAltitudeAboveGroundMinusCenterGravity {0.0};
-    double currentAltitudeOffset {currentAltitudeAboveGroundMinusCenterGravity};
+    // Ground altitude correction ("ASRA"): offset added to the recorded altitude [feet]
+    double currentAltitudeOffset {0.0};
+    // A new height measurement has been received since the last correction step
+    bool hasNewAltitudeMeasurement {false};
     bool altitudeAboveGroundSensorEnabled {false};
 
     // Frame coalescing: when several "frame" events are queued they are combined into one
@@ -392,6 +401,8 @@ bool MSFSSimConnectPlugin::onStartReplay(std::int64_t currentTimestamp) noexcept
     resetEventStates(ResetReason::StartReplay);
     d->pendingFrame = false;
     d->pauseEchoTimer.start();
+    d->currentAltitudeOffset = 0.0;
+    d->hasNewAltitudeMeasurement = false;
     return result == S_OK;
 }
 
@@ -417,6 +428,9 @@ void MSFSSimConnectPlugin::onReplayPaused([[maybe_unused]] Initiator initiator, 
 void MSFSSimConnectPlugin::onStopReplay() noexcept
 {
     updateReplaySensorFrequency();
+    d->currentAltitudeOffset = 0.0;
+    d->hasNewAltitudeMeasurement = false;
+    d->altitudeAboveGroundSensorEnabled = false;
     if (d->subscribedToSimulatedFrameEvent) {
         ::SimConnect_UnsubscribeFromSystemEvent(d->simConnectHandle, Enum::underly(SimConnectEvent::Event::Frame));
         d->subscribedToSimulatedFrameEvent = false;
@@ -426,6 +440,8 @@ void MSFSSimConnectPlugin::onStopReplay() noexcept
 void MSFSSimConnectPlugin::onSeek([[maybe_unused]] std::int64_t currentTimestamp, [[maybe_unused]] SeekMode seekMode) noexcept
 {
     resetEventStates(ResetReason::Seek);
+    d->currentAltitudeOffset = 0.0;
+    d->hasNewAltitudeMeasurement = false;
 };
 
 bool MSFSSimConnectPlugin::sendAircraftData(std::int64_t currentTimestamp, TimeVariableData::Access access, AircraftSelection aircraftSelection) noexcept
@@ -462,16 +478,28 @@ bool MSFSSimConnectPlugin::sendAircraftData(std::int64_t currentTimestamp, TimeV
                 if (!positionData.isNull()) {
                     SimConnectPositionAndAttitudeAll simConnnectPositionAndAttitudeAll {positionData, attitudeData};
                     if (isUserAircraft) {
-                        d->altitudeAboveGroundSensorEnabled = attitudeData.onGround;
                         SimConnectPositionAndAttitudeUser simConnectPositionAndAttitudeUser {simConnnectPositionAndAttitudeAll.user()};
-                        // Adjust altitude (ASRA)
-#ifdef DEBUG
-                        qDebug() << "ASRA: Adjusting altitude by:" << d->currentAltitudeOffset << "from:" << simConnectPositionAndAttitudeUser.positionCommon.altitude;
-#endif
-                        simConnectPositionAndAttitudeUser.positionCommon.altitude += d->currentAltitudeOffset;
-#ifdef DEBUG
-                        qDebug() << "ASRA: Adjusting altitude to:"  << simConnectPositionAndAttitudeUser.positionCommon.altitude;
-#endif
+                        if (d->pluginSettings.isGroundAltitudeCorrectionEnabled()) {
+                            d->altitudeAboveGroundSensorEnabled = attitudeData.onGround;
+                            if (attitudeData.onGround) {
+                                if (d->hasNewAltitudeMeasurement) {
+                                    // One damped correction step per sent frame (the measurement reflects the
+                                    // last sent position), bounded to a sane range
+                                    d->currentAltitudeOffset -= ::AltitudeCorrectionGain * d->currentAltitudeAboveGroundMinusCenterGravity;
+                                    d->currentAltitudeOffset = std::clamp(d->currentAltitudeOffset, -::MaxAltitudeCorrectionFeet, ::MaxAltitudeCorrectionFeet);
+                                    d->hasNewAltitudeMeasurement = false;
+                                }
+                            } else {
+                                // Airborne: smoothly fade out any correction
+                                d->currentAltitudeOffset *= ::AltitudeCorrectionDecay;
+                                d->hasNewAltitudeMeasurement = false;
+                            }
+                            simConnectPositionAndAttitudeUser.positionCommon.altitude += d->currentAltitudeOffset;
+                        } else {
+                            // Replay the recorded altitude exactly as recorded
+                            d->altitudeAboveGroundSensorEnabled = false;
+                            d->currentAltitudeOffset = 0.0;
+                        }
 
                         const HRESULT res = ::SimConnect_SetDataOnSimObject(d->simConnectHandle, Enum::underly(SimConnectType::DataDefinition::PositionAndAttitudeUser),
                                                                             objectId, ::SIMCONNECT_DATA_SET_FLAG_DEFAULT, 0,
@@ -839,7 +867,8 @@ void MSFSSimConnectPlugin::updateRequestPeriod(::SIMCONNECT_PERIOD period) noexc
 
 void MSFSSimConnectPlugin::updateReplaySensorFrequency() noexcept
 {
-    const auto sensorPeriod = getState() == Connect::State::Replay ? ::SIMCONNECT_PERIOD_SIM_FRAME : ::SIMCONNECT_PERIOD_NEVER;
+    const auto sensorPeriod = getState() == Connect::State::Replay && d->pluginSettings.isGroundAltitudeCorrectionEnabled()
+                              ? ::SIMCONNECT_PERIOD_SIM_FRAME : ::SIMCONNECT_PERIOD_NEVER;
     updateReplaySensorPeriod(sensorPeriod);
 }
 
@@ -1328,15 +1357,12 @@ void CALLBACK MSFSSimConnectPlugin::dispatch(::SIMCONNECT_RECV *receivedData, [[
             if (!skyConnect->isInRecordingState()) {
                 const auto replaySensor = reinterpret_cast<const SimConnectReplaySensor *>(&objectData->dwData);
                 if (skyConnect->d->altitudeAboveGroundSensorEnabled) {
+                    // Only remember the latest measurement: the correction itself is applied once
+                    // per sent frame (see sendAircraftData)
                     skyConnect->d->currentAltitudeAboveGroundMinusCenterGravity = replaySensor->altitudeSensor.planeAltitudeAboveGroundMinusCenterGravity;
-                    skyConnect->d->currentAltitudeOffset -= skyConnect->d->currentAltitudeAboveGroundMinusCenterGravity;
-#ifdef DEBUG
-                    qDebug() << "ASRA enabled: altitude above ground:" << replaySensor->altitudeSensor.planeAltitudeAboveGroundMinusCenterGravity
-                             << "current altitude offset: " << skyConnect->d->currentAltitudeOffset
-                             << "----------------------------------------";
-#endif
+                    skyConnect->d->hasNewAltitudeMeasurement = true;
                 }
-             }
+            }
             break;
         }
         default:

@@ -40,11 +40,13 @@ namespace
     constexpr const char *ConnectionTypeKey {"ConnectionType"};
     constexpr const char *AutoRecordOnGateDepartureKey {"AutoRecordOnGateDeparture"};
     constexpr const char *FollowSimulatorPauseKey {"FollowSimulatorPause"};
+    constexpr const char *GroundAltitudeCorrectionKey {"GroundAltitudeCorrection"};
 
     // Defaults
     constexpr auto DefaultConnectionType {MSFSSimConnectSettings::ConnectionType::Pipe};
     constexpr bool DefaultAutoRecordOnGateDeparture {false};
     constexpr bool DefaultFollowSimulatorPause {true};
+    constexpr bool DefaultGroundAltitudeCorrection {false};
 }
 
 struct MSFSSimConnectSettingsPrivate
@@ -56,6 +58,7 @@ struct MSFSSimConnectSettingsPrivate
     MSFSSimConnectSettings::ConnectionType connectionType;
     bool autoRecordOnGateDeparture {::DefaultAutoRecordOnGateDeparture};
     bool followSimulatorPause {::DefaultFollowSimulatorPause};
+    bool groundAltitudeCorrection {::DefaultGroundAltitudeCorrection};
 };
 
 // PUBLIC
@@ -112,6 +115,19 @@ void MSFSSimConnectSettings::setFollowSimulatorPauseEnabled(bool enable) noexcep
     }
 }
 
+bool MSFSSimConnectSettings::isGroundAltitudeCorrectionEnabled() const noexcept
+{
+    return d->groundAltitudeCorrection;
+}
+
+void MSFSSimConnectSettings::setGroundAltitudeCorrectionEnabled(bool enable) noexcept
+{
+    if (d->groundAltitudeCorrection != enable) {
+        d->groundAltitudeCorrection = enable;
+        emit changed(Connect::Mode::SetupOnly);
+    }
+}
+
 // PROTECTED
 
 void MSFSSimConnectSettings::addSettingsExtn(Settings::KeyValues &keyValues) const noexcept
@@ -128,6 +144,10 @@ void MSFSSimConnectSettings::addSettingsExtn(Settings::KeyValues &keyValues) con
 
     keyValue.first = QString::fromLatin1(::FollowSimulatorPauseKey);
     keyValue.second = d->followSimulatorPause;
+    keyValues.push_back(keyValue);
+
+    keyValue.first = QString::fromLatin1(::GroundAltitudeCorrectionKey);
+    keyValue.second = d->groundAltitudeCorrection;
     keyValues.push_back(keyValue);
 }
 
@@ -146,6 +166,10 @@ void MSFSSimConnectSettings::addKeysWithDefaultsExtn(Settings::KeysWithDefaults 
     keyValue.first = QString::fromLatin1(::FollowSimulatorPauseKey);
     keyValue.second = ::DefaultFollowSimulatorPause;
     keysWithDefaults.push_back(keyValue);
+
+    keyValue.first = QString::fromLatin1(::GroundAltitudeCorrectionKey);
+    keyValue.second = ::DefaultGroundAltitudeCorrection;
+    keysWithDefaults.push_back(keyValue);
 }
 
 void MSFSSimConnectSettings::restoreSettingsExtn(const Settings::ValuesByKey &valuesByKey) noexcept
@@ -155,6 +179,7 @@ void MSFSSimConnectSettings::restoreSettingsExtn(const Settings::ValuesByKey &va
     d->connectionType = ok && Enum::contains<ConnectionType>(enumValue) ? static_cast<ConnectionType>(enumValue) : ::DefaultConnectionType;
     d->autoRecordOnGateDeparture = valuesByKey.at(QString::fromLatin1(::AutoRecordOnGateDepartureKey)).toBool();
     d->followSimulatorPause = valuesByKey.at(QString::fromLatin1(::FollowSimulatorPauseKey)).toBool();
+    d->groundAltitudeCorrection = valuesByKey.at(QString::fromLatin1(::GroundAltitudeCorrectionKey)).toBool();
 }
 
 void MSFSSimConnectSettings::restoreDefaultsExtn() noexcept
@@ -162,4 +187,5 @@ void MSFSSimConnectSettings::restoreDefaultsExtn() noexcept
     d->connectionType = ::DefaultConnectionType;
     d->autoRecordOnGateDeparture = ::DefaultAutoRecordOnGateDeparture;
     d->followSimulatorPause = ::DefaultFollowSimulatorPause;
+    d->groundAltitudeCorrection = ::DefaultGroundAltitudeCorrection;
 }

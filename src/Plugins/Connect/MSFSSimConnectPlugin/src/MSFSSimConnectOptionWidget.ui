@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>369</width>
-    <height>140</height>
+    <height>170</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -35,6 +35,16 @@
      </property>
      <property name="toolTip">
       <string>While connected and idle, Sky Dolly watches the aircraft. Once it has been parked on the ground for a few seconds, recording starts automatically as soon as it begins to move (pushback, GSX pushback or taxi). Re-arms after the aircraft is parked again.</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="groundCorrectionCheckBox">
+     <property name="text">
+      <string>&amp;Correct altitude on the ground during replay (only if the aircraft floats above or sinks into the runway)</string>
+     </property>
+     <property name="toolTip">
+      <string>Off: the recorded altitude is replayed exactly as recorded (recommended). On: while the recorded aircraft is on the ground, its height is gently adjusted (max. 30 ft) to the scenery elevation, e.g. when replaying with different airport scenery.</string>
      </property>
     </widget>
    </item>

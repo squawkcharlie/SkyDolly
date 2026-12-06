@@ -89,6 +89,7 @@ void MSFSSimConnectOptionWidget::accept() noexcept
     }
     d->pluginSettings.setAutoRecordOnGateDepartureEnabled(ui->autoRecordCheckBox->isChecked());
     d->pluginSettings.setFollowSimulatorPauseEnabled(ui->followPauseCheckBox->isChecked());
+    d->pluginSettings.setGroundAltitudeCorrectionEnabled(ui->groundCorrectionCheckBox->isChecked());
 }
 
 // PRIVATE
@@ -149,6 +150,7 @@ void MSFSSimConnectOptionWidget::updateUi() noexcept
     ui->connectionComboBox->setEnabled(enabled);
     ui->autoRecordCheckBox->setChecked(d->pluginSettings.isAutoRecordOnGateDepartureEnabled());
     ui->followPauseCheckBox->setChecked(d->pluginSettings.isFollowSimulatorPauseEnabled());
+    ui->groundCorrectionCheckBox->setChecked(d->pluginSettings.isGroundAltitudeCorrectionEnabled());
 
     updateInfoText();
 }

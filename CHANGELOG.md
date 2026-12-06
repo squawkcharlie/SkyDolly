@@ -7,6 +7,9 @@
   * Settings > Flight Simulator; re-arms whenever the aircraft is parked again for a few seconds
 - Option to (not) follow the flight simulator pause
 
+### Bug Fixes
+- Aircraft sinking into the runway at touchdown during replay: the ground altitude correction accumulated without bounds and was never reset; it is now optional (off by default), damped, capped and reset on replay start/seek/stop
+
 ### Improvements
 - Built against the MSFS 2024 SimConnect SDK
 - Smoother replay: queued "frame" events are coalesced into a single update using a fresh timestamp
