@@ -1,6 +1,8 @@
-# Sky Dolly 0.20 – MSFS 2024 Update (custom build)
+# Sky Dolly 0.20 – MSFS 2024 Community Edition (unofficial)
 
-A custom build of [Sky Dolly](https://github.com/till213/SkyDolly), the free flight recorder and replay tool, updated for Microsoft Flight Simulator 2024. It still works with MSFS 2020.
+An **unofficial, modified build** of [Sky Dolly](https://github.com/till213/SkyDolly), the free flight recorder and replay tool by **Oliver Knoll (till213)**, updated for Microsoft Flight Simulator 2024. It still works with MSFS 2020.
+
+This is **not** the official Sky Dolly release and is not supported by the original author. Please report problems with this build to its maintainer (Newton N. Lumor), not to the Sky Dolly project.
 
 ---
 
@@ -99,3 +101,13 @@ How it decides:
 ## Known limitations
 - Formation flights (several aircraft) still spawn AI aircraft the MSFS 2020 way. In MSFS 2024 some aircraft may show the default livery.
 - This is an unofficial build based on Sky Dolly v0.20 source (MIT licence, © Oliver Knoll) with the changes listed above.
+
+---
+
+## Credits and license
+
+- **Sky Dolly** © 2020–2024 Oliver Knoll (till213), MIT License. Original project: [github.com/till213/SkyDolly](https://github.com/till213/SkyDolly)
+- **MSFS 2024 Community Edition changes** © 2026 Newton N. Lumor, released under the same MIT License.
+- The full license text is in `SkyDolly\LICENSE.txt`. Third-party components (Qt under the LGPL v3, GeographicLib, cpptrace, ordered-map, SQLite, GCC/MinGW runtime, SimConnect) are listed in `SkyDolly\THIRD-PARTY-NOTICES.txt`, with their license texts in `SkyDolly\licenses`.
+- The source changes are in `Source\SkyDolly-MSFS2024.patch`, which applies to the upstream Sky Dolly source.
+- Microsoft Flight Simulator is a trademark of Microsoft Corporation. This build isn't affiliated with or endorsed by Microsoft, Asobo Studio or the original Sky Dolly author.
