@@ -22,6 +22,8 @@
  * DEALINGS IN THE SOFTWARE.
  */
 #include <algorithm>
+#include <unordered_map>
+#include <cmath>
 #include <memory>
 
 #include <cstdint>
@@ -70,6 +72,7 @@
 #include "SimVar/SimulationVariables.h"
 #include "SimVar/SimConnectType.h"
 #include "SimVar/Sensor/SimConnectGateDepartureSensor.h"
+#include "SimVar/PositionAndAttitude/SimConnectPositionAiGround.h"
 #include "Event/SimConnectEvent.h"
 #include "Event/EventStateHandler.h"
 #include "Event/InputEvent.h"
@@ -108,6 +111,29 @@ namespace
     constexpr double AltitudeCorrectionGain {0.25};
     constexpr double MaxAltitudeCorrectionFeet {30.0};
     constexpr double AltitudeCorrectionDecay {0.9};
+
+    // A single failed SimConnect call (e.g. MSFS busy) must not stop the replay or recording:
+    // only stop after this many consecutive failed frames (about 3 seconds at 60 FPS)
+    constexpr int MaxConsecutiveSendFailures {180};
+
+    // Auto-record safety: Sky Dolly must have been idle (connected, not replaying or recording,
+    // no seek) for at least this long before the trigger can be armed [milliseconds]
+    constexpr qint64 AutoRecordIdleBeforeArmMSec {10000};
+    // Consecutive "moving" samples (1 per second) required to start recording
+    constexpr int MovingSamplesToTrigger {2};
+    // The aircraft must have actually moved at least this far from where it was parked [meters]
+    constexpr double MinDepartureDistanceMeters {3.0};
+    // A larger jump between two samples (1 second) is a teleport (seek, slew, location change) [meters]
+    constexpr double TeleportDistanceMeters {100.0};
+
+    inline double distanceMeters(double lat1, double lon1, double lat2, double lon2) noexcept
+    {
+        constexpr double EarthRadius {6371000.0};
+        constexpr double DegToRad {3.14159265358979323846 / 180.0};
+        const double x = (lon2 - lon1) * DegToRad * std::cos((lat1 + lat2) * 0.5 * DegToRad);
+        const double y = (lat2 - lat1) * DegToRad;
+        return std::sqrt(x * x + y * y) * EarthRadius;
+    }
 }
 
 struct SkyConnectPrivate
@@ -158,6 +184,20 @@ struct SkyConnectPrivate
     ::SIMCONNECT_PERIOD currentGateDepartureSensorPeriod {::SIMCONNECT_PERIOD_NEVER};
     int parkedSamples {0};
     bool gateDepartureArmed {false};
+    int movingSamples {0};
+    QElapsedTimer idleTimer;
+    double parkedLatitude {0.0};
+    double parkedLongitude {0.0};
+    double lastLatitude {0.0};
+    double lastLongitude {0.0};
+    bool hasLastSensorPosition {false};
+
+    // Replay / recording robustness
+    int consecutiveSendFailures {0};
+
+    // AI (formation) aircraft: true while placed on their own landing gear (altitude and
+    // attitude released), keyed by simulation object ID
+    std::unordered_map<std::int64_t, bool> aiGroundMode;
 };
 
 // PUBLIC
@@ -389,6 +429,9 @@ void MSFSSimConnectPlugin::onStopRecording() noexcept
 
 bool MSFSSimConnectPlugin::onStartReplay(std::int64_t currentTimestamp) noexcept
 {
+    d->consecutiveSendFailures = 0;
+    // Re-evaluate the ground mode (and freeze state) of every AI aircraft
+    d->aiGroundMode.clear();
     updateReplaySensorFrequency();
     HRESULT result {S_OK};
     // Send aircraft position every visual frame
@@ -442,6 +485,8 @@ void MSFSSimConnectPlugin::onSeek([[maybe_unused]] std::int64_t currentTimestamp
     resetEventStates(ResetReason::Seek);
     d->currentAltitudeOffset = 0.0;
     d->hasNewAltitudeMeasurement = false;
+    // A seek moves (teleports) the aircraft: never treat that as a gate departure
+    resetGateDeparture();
 };
 
 bool MSFSSimConnectPlugin::sendAircraftData(std::int64_t currentTimestamp, TimeVariableData::Access access, AircraftSelection aircraftSelection) noexcept
@@ -506,10 +551,27 @@ bool MSFSSimConnectPlugin::sendAircraftData(std::int64_t currentTimestamp, TimeV
                                                                             sizeof(SimConnectPositionAndAttitudeUser), &simConnectPositionAndAttitudeUser);
                         ok = res == S_OK;
                     } else {
-                        SimConnectPositionAndAttitudeAi simConnectPositionAndAttitudeAi {simConnnectPositionAndAttitudeAll.ai()};
-                        const HRESULT res = ::SimConnect_SetDataOnSimObject(d->simConnectHandle, Enum::underly(SimConnectType::DataDefinition::PositionAndAttitudeAi),
-                                                                            objectId, ::SIMCONNECT_DATA_SET_FLAG_DEFAULT, 0,
-                                                                            sizeof(SimConnectPositionAndAttitudeAi), &simConnectPositionAndAttitudeAi);
+                        // On the ground the AI aircraft rests on its own landing gear: its gear height
+                        // may differ from the recorded aircraft, which otherwise makes it float above
+                        // the ground and "hop" whenever the simulator's ground contact kicks in
+                        const bool groundMode = attitudeData.onGround && d->pluginSettings.isAiGroundPlacementEnabled();
+                        const auto it = d->aiGroundMode.find(objectId);
+                        if (it == d->aiGroundMode.end() || it->second != groundMode) {
+                            d->eventStateHandler->freezeAltitudeAndAttitude(static_cast<::SIMCONNECT_OBJECT_ID>(objectId), !groundMode);
+                            d->aiGroundMode[objectId] = groundMode;
+                        }
+                        HRESULT res {S_OK};
+                        if (groundMode) {
+                            SimConnectPositionAiGround simConnectPositionAiGround {positionData, attitudeData};
+                            res = ::SimConnect_SetDataOnSimObject(d->simConnectHandle, Enum::underly(SimConnectType::DataDefinition::PositionAiGround),
+                                                                  objectId, ::SIMCONNECT_DATA_SET_FLAG_DEFAULT, 0,
+                                                                  sizeof(SimConnectPositionAiGround), &simConnectPositionAiGround);
+                        } else {
+                            SimConnectPositionAndAttitudeAi simConnectPositionAndAttitudeAi {simConnnectPositionAndAttitudeAll.ai()};
+                            res = ::SimConnect_SetDataOnSimObject(d->simConnectHandle, Enum::underly(SimConnectType::DataDefinition::PositionAndAttitudeAi),
+                                                                  objectId, ::SIMCONNECT_DATA_SET_FLAG_DEFAULT, 0,
+                                                                  sizeof(SimConnectPositionAndAttitudeAi), &simConnectPositionAndAttitudeAi);
+                        }
                         ok = res == S_OK;
                     }
                 }
@@ -673,6 +735,7 @@ void MSFSSimConnectPlugin::onRemoveAiObject(std::int64_t aircraftId) noexcept
     if (d->simConnectAi != nullptr) {
         d->simConnectAi->removeByAircraftId(aircraftId);
     }
+    d->aiGroundMode.clear();
 }
 
 void MSFSSimConnectPlugin::onRemoveAllAiObjects() noexcept
@@ -680,6 +743,7 @@ void MSFSSimConnectPlugin::onRemoveAllAiObjects() noexcept
     if (d->simConnectAi != nullptr) {
         d->simConnectAi->removeAllObjects();
     }
+    d->aiGroundMode.clear();
 }
 
 bool MSFSSimConnectPlugin::onRequestLocation() noexcept
@@ -719,6 +783,11 @@ void MSFSSimConnectPlugin::frenchConnection() noexcept
             this, &MSFSSimConnectPlugin::updateGateDepartureMonitoring);
     connect(&d->pluginSettings, &ConnectPluginBaseSettings::changed,
             this, &MSFSSimConnectPlugin::updateGateDepartureMonitoring);
+    // Loading or clearing a flight may relocate the aircraft: disarm auto-record
+    connect(&getCurrentFlight(), &Flight::flightRestored,
+            this, [this]() { resetGateDeparture(); });
+    connect(&getCurrentFlight(), &Flight::cleared,
+            this, [this]() { resetGateDeparture(); });
 }
 
 bool MSFSSimConnectPlugin::reconnectWithSim() noexcept
@@ -738,6 +807,8 @@ bool MSFSSimConnectPlugin::closeConnection() noexcept
     }
 
     d->currentGateDepartureSensorPeriod = ::SIMCONNECT_PERIOD_NEVER;
+    d->aiGroundMode.clear();
+    d->consecutiveSendFailures = 0;
     d->currentRequestPeriod = ::SIMCONNECT_PERIOD_NEVER;
     d->currentSensorPeriod = ::SIMCONNECT_PERIOD_NEVER;
     d->subscribedToSimulatedFrameEvent = false;
@@ -760,6 +831,7 @@ void MSFSSimConnectPlugin::setupRequestData() noexcept
     SimConnectAircraftInfo::addToDataDefinition(d->simConnectHandle);
     SimConnectPositionAndAttitudeUser::addToDataDefinition(d->simConnectHandle);
     SimConnectPositionAndAttitudeAi::addToDataDefinition(d->simConnectHandle);
+    SimConnectPositionAiGround::addToDataDefinition(d->simConnectHandle, Enum::underly(SimConnectType::DataDefinition::PositionAiGround));
     SimConnectPositionAll::addToDataDefinition(d->simConnectHandle);
     SimConnectAttitudeAll::addToDataDefinition(d->simConnectHandle);
     SimConnectEngineUser::addToDataDefinition(d->simConnectHandle);
@@ -794,9 +866,19 @@ void MSFSSimConnectPlugin::replay() noexcept
 {
     const std::int64_t currentTimestamp = getCurrentTimestamp();
     if (currentTimestamp <= getCurrentFlight().getTotalDurationMSec()) {
-        if (!sendAircraftData(currentTimestamp, TimeVariableData::Access::Linear, AircraftSelection::All)) {
-            // Connection error
-            stopReplay();
+        if (sendAircraftData(currentTimestamp, TimeVariableData::Access::Linear, AircraftSelection::All)) {
+            d->consecutiveSendFailures = 0;
+        } else {
+            // A single failed send (e.g. MSFS momentarily busy) must not stop the replay;
+            // only stop when the connection is really gone
+            ++d->consecutiveSendFailures;
+#ifdef DEBUG
+            qDebug() << "MSFSSimConnectPlugin::replay: sending aircraft data FAILED, consecutive failures:" << d->consecutiveSendFailures;
+#endif
+            if (d->simConnectHandle == nullptr || d->consecutiveSendFailures >= ::MaxConsecutiveSendFailures) {
+                d->consecutiveSendFailures = 0;
+                stopReplay();
+            }
         }
     } else {
         // At end of replay
@@ -1348,7 +1430,7 @@ void CALLBACK MSFSSimConnectPlugin::dispatch(::SIMCONNECT_RECV *receivedData, [[
         case SimConnectType::DataRequest::GateDepartureSensor:
         {
             const auto sensor = reinterpret_cast<const SimConnectGateDepartureSensor *>(&objectData->dwData);
-            skyConnect->processGateDepartureSensor(sensor->groundVelocity, sensor->simOnGround != 0,
+            skyConnect->processGateDepartureSensor(sensor->latitude, sensor->longitude, sensor->groundVelocity, sensor->simOnGround != 0,
                                                    sensor->pushbackState != SimConnectGateDepartureSensor::NoPushback);
             break;
         }
@@ -1469,15 +1551,24 @@ void MSFSSimConnectPlugin::sendFrameData() noexcept
         replay();
     } else if (state == Connect::State::Recording) {
         const std::int64_t currentTimeStamp = getCurrentTimestamp();
-        if (!sendAircraftData(currentTimeStamp, TimeVariableData::Access::Linear, AircraftSelection::All)) {
-            // Connection error
-            stopRecording();
+        if (sendAircraftData(currentTimeStamp, TimeVariableData::Access::Linear, AircraftSelection::All)) {
+            d->consecutiveSendFailures = 0;
+        } else {
+            // Sending the formation aircraft failed: keep recording unless the connection is gone
+            ++d->consecutiveSendFailures;
+            if (d->simConnectHandle == nullptr || d->consecutiveSendFailures >= ::MaxConsecutiveSendFailures) {
+                d->consecutiveSendFailures = 0;
+                stopRecording();
+            }
         }
     }
 }
 
 void MSFSSimConnectPlugin::updateGateDepartureMonitoring() noexcept
 {
+    // Any state change (replay, recording, connection) or setting change disarms auto-record:
+    // the aircraft first needs to be seen parked again, after a period of inactivity
+    resetGateDeparture();
     if (d->simConnectHandle == nullptr) {
         return;
     }
@@ -1493,31 +1584,52 @@ void MSFSSimConnectPlugin::updateGateDepartureMonitoring() noexcept
         if (result == S_OK) {
             d->currentGateDepartureSensorPeriod = period;
         }
-        // Always start disarmed: the aircraft first needs to be seen parked
-        d->gateDepartureArmed = false;
-        d->parkedSamples = 0;
 #ifdef DEBUG
         qDebug() << "MSFSSimConnectPlugin::updateGateDepartureMonitoring: monitoring:" << monitor;
 #endif
     }
 }
 
-void MSFSSimConnectPlugin::processGateDepartureSensor(double groundVelocity, bool onGround, bool pushbackActive) noexcept
+void MSFSSimConnectPlugin::resetGateDeparture() noexcept
+{
+    d->gateDepartureArmed = false;
+    d->parkedSamples = 0;
+    d->movingSamples = 0;
+    d->hasLastSensorPosition = false;
+    d->idleTimer.start();
+}
+
+void MSFSSimConnectPlugin::processGateDepartureSensor(double latitude, double longitude, double groundVelocity, bool onGround, bool pushbackActive) noexcept
 {
     if (!d->pluginSettings.isAutoRecordOnGateDepartureEnabled() || getState() != Connect::State::Connected) {
         return;
     }
+    // Teleport detection (seek, slew, location change, replay start/stop): disarm
+    if (d->hasLastSensorPosition &&
+        ::distanceMeters(d->lastLatitude, d->lastLongitude, latitude, longitude) > ::TeleportDistanceMeters) {
+        resetGateDeparture();
+    }
+    d->lastLatitude = latitude;
+    d->lastLongitude = longitude;
+    d->hasLastSensorPosition = true;
+
     if (!onGround) {
         // In flight (e.g. started in the air): never auto-record, wait until parked
         d->gateDepartureArmed = false;
         d->parkedSamples = 0;
+        d->movingSamples = 0;
         return;
     }
+    const bool moving = groundVelocity >= ::DepartureGroundSpeedKnots || pushbackActive;
     if (!d->gateDepartureArmed) {
         if (groundVelocity < ::ParkedMaxGroundSpeedKnots && !pushbackActive) {
             ++d->parkedSamples;
-            if (d->parkedSamples >= ::ParkedSamplesToArm) {
+            const bool idleLongEnough = d->idleTimer.isValid() && d->idleTimer.elapsed() >= ::AutoRecordIdleBeforeArmMSec;
+            if (d->parkedSamples >= ::ParkedSamplesToArm && idleLongEnough) {
                 d->gateDepartureArmed = true;
+                d->movingSamples = 0;
+                d->parkedLatitude = latitude;
+                d->parkedLongitude = longitude;
 #ifdef DEBUG
                 qDebug() << "MSFSSimConnectPlugin::processGateDepartureSensor: aircraft parked, auto-record ARMED";
 #endif
@@ -1525,14 +1637,21 @@ void MSFSSimConnectPlugin::processGateDepartureSensor(double groundVelocity, boo
         } else {
             d->parkedSamples = 0;
         }
-    } else if (groundVelocity >= ::DepartureGroundSpeedKnots || pushbackActive) {
-        d->gateDepartureArmed = false;
-        d->parkedSamples = 0;
+    } else if (moving) {
+        ++d->movingSamples;
+        const double movedMeters = ::distanceMeters(d->parkedLatitude, d->parkedLongitude, latitude, longitude);
+        if (d->movingSamples >= ::MovingSamplesToTrigger && movedMeters >= ::MinDepartureDistanceMeters) {
+            resetGateDeparture();
 #ifdef DEBUG
-        qDebug() << "MSFSSimConnectPlugin::processGateDepartureSensor: gate departure detected, START recording, speed:" << groundVelocity << "pushback:" << pushbackActive;
+            qDebug() << "MSFSSimConnectPlugin::processGateDepartureSensor: gate departure detected, START recording, speed:" << groundVelocity
+                     << "pushback:" << pushbackActive << "moved [m]:" << movedMeters;
 #endif
-        // Goes through the main window, exactly like the "record" shortcut
-        emit actionActivated(FlightSimulatorShortcuts::Action::Record);
+            // Goes through the main window, exactly like the "record" shortcut
+            emit actionActivated(FlightSimulatorShortcuts::Action::Record);
+        }
+    } else {
+        // Stopped again (e.g. a short nudge): keep armed, but require sustained movement
+        d->movingSamples = 0;
     }
 }
 

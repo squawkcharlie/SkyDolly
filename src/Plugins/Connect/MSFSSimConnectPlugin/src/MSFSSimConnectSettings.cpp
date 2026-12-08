@@ -41,12 +41,14 @@ namespace
     constexpr const char *AutoRecordOnGateDepartureKey {"AutoRecordOnGateDeparture"};
     constexpr const char *FollowSimulatorPauseKey {"FollowSimulatorPause"};
     constexpr const char *GroundAltitudeCorrectionKey {"GroundAltitudeCorrection"};
+    constexpr const char *AiGroundPlacementKey {"AiGroundPlacement"};
 
     // Defaults
     constexpr auto DefaultConnectionType {MSFSSimConnectSettings::ConnectionType::Pipe};
     constexpr bool DefaultAutoRecordOnGateDeparture {false};
     constexpr bool DefaultFollowSimulatorPause {true};
     constexpr bool DefaultGroundAltitudeCorrection {false};
+    constexpr bool DefaultAiGroundPlacement {true};
 }
 
 struct MSFSSimConnectSettingsPrivate
@@ -59,6 +61,7 @@ struct MSFSSimConnectSettingsPrivate
     bool autoRecordOnGateDeparture {::DefaultAutoRecordOnGateDeparture};
     bool followSimulatorPause {::DefaultFollowSimulatorPause};
     bool groundAltitudeCorrection {::DefaultGroundAltitudeCorrection};
+    bool aiGroundPlacement {::DefaultAiGroundPlacement};
 };
 
 // PUBLIC
@@ -128,6 +131,19 @@ void MSFSSimConnectSettings::setGroundAltitudeCorrectionEnabled(bool enable) noe
     }
 }
 
+bool MSFSSimConnectSettings::isAiGroundPlacementEnabled() const noexcept
+{
+    return d->aiGroundPlacement;
+}
+
+void MSFSSimConnectSettings::setAiGroundPlacementEnabled(bool enable) noexcept
+{
+    if (d->aiGroundPlacement != enable) {
+        d->aiGroundPlacement = enable;
+        emit changed(Connect::Mode::SetupOnly);
+    }
+}
+
 // PROTECTED
 
 void MSFSSimConnectSettings::addSettingsExtn(Settings::KeyValues &keyValues) const noexcept
@@ -148,6 +164,10 @@ void MSFSSimConnectSettings::addSettingsExtn(Settings::KeyValues &keyValues) con
 
     keyValue.first = QString::fromLatin1(::GroundAltitudeCorrectionKey);
     keyValue.second = d->groundAltitudeCorrection;
+    keyValues.push_back(keyValue);
+
+    keyValue.first = QString::fromLatin1(::AiGroundPlacementKey);
+    keyValue.second = d->aiGroundPlacement;
     keyValues.push_back(keyValue);
 }
 
@@ -170,6 +190,10 @@ void MSFSSimConnectSettings::addKeysWithDefaultsExtn(Settings::KeysWithDefaults 
     keyValue.first = QString::fromLatin1(::GroundAltitudeCorrectionKey);
     keyValue.second = ::DefaultGroundAltitudeCorrection;
     keysWithDefaults.push_back(keyValue);
+
+    keyValue.first = QString::fromLatin1(::AiGroundPlacementKey);
+    keyValue.second = ::DefaultAiGroundPlacement;
+    keysWithDefaults.push_back(keyValue);
 }
 
 void MSFSSimConnectSettings::restoreSettingsExtn(const Settings::ValuesByKey &valuesByKey) noexcept
@@ -180,6 +204,7 @@ void MSFSSimConnectSettings::restoreSettingsExtn(const Settings::ValuesByKey &va
     d->autoRecordOnGateDeparture = valuesByKey.at(QString::fromLatin1(::AutoRecordOnGateDepartureKey)).toBool();
     d->followSimulatorPause = valuesByKey.at(QString::fromLatin1(::FollowSimulatorPauseKey)).toBool();
     d->groundAltitudeCorrection = valuesByKey.at(QString::fromLatin1(::GroundAltitudeCorrectionKey)).toBool();
+    d->aiGroundPlacement = valuesByKey.at(QString::fromLatin1(::AiGroundPlacementKey)).toBool();
 }
 
 void MSFSSimConnectSettings::restoreDefaultsExtn() noexcept
@@ -188,4 +213,5 @@ void MSFSSimConnectSettings::restoreDefaultsExtn() noexcept
     d->autoRecordOnGateDeparture = ::DefaultAutoRecordOnGateDeparture;
     d->followSimulatorPause = ::DefaultFollowSimulatorPause;
     d->groundAltitudeCorrection = ::DefaultGroundAltitudeCorrection;
+    d->aiGroundPlacement = ::DefaultAiGroundPlacement;
 }

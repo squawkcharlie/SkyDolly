@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.0-ce2 (MSFS 2024 Community Edition)
+
+### Bug Fixes
+- Replay no longer stops mid-way when a single update to the flight simulator fails (only stops after ~3 seconds of continuous failures)
+- Auto-record no longer starts a recording after a replay or seek: it requires 10 seconds of idle time, ignores teleports and needs at least 3 m of sustained movement
+- Formation aircraft no longer float and hop while taxiing: on the ground they rest on their own landing gear (new option, on by default)
+
 ## 0.20.0 (MSFS 2024 community update)
 
 ### New Features

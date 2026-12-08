@@ -41,6 +41,7 @@ namespace SimConnectType
         PositionAll,
         AttitudeAll,
         PositionAndAttitudeAi,
+        PositionAiGround,
         PositionAndAttitudeUser,
         PositionAndAttitudeAll,
         EngineUser,

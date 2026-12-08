@@ -1,4 +1,4 @@
-# Sky Dolly 0.20 – MSFS 2024 Community Edition (unofficial)
+# Sky Dolly 0.20 – MSFS 2024 Community Edition (unofficial) – 0.20.0-ce2
 
 An **unofficial, modified build** of [Sky Dolly](https://github.com/till213/SkyDolly), the free flight recorder and replay tool by **Oliver Knoll (till213)**, updated for Microsoft Flight Simulator 2024. It still works with MSFS 2020.
 
@@ -15,6 +15,14 @@ This is **not** the official Sky Dolly release and is not supported by the origi
 | SimConnect | Built against the MSFS 2020 SDK; MSFS 2024 support was never stated | Built against the **MSFS 2024 SimConnect SDK**, and ships with the 2024 `SimConnect.dll` |
 | Pause handling | Reacted to every pause notification. MSFS 2024 sends these often (active pause, menus, camera changes, loading), so replays flipped between **pause and play** and stuttered | Only a **full sim pause** (ESC menu / pause key) is followed. Duplicate notifications and echoes of Sky Dolly's own pause commands are ignored |
 | Following the sim pause | Always on, no way to turn it off | New option: **"Pause replay and recording when MSFS is paused"** (on by default) |
+
+### Version 0.20.0-ce2 fixes
+
+| Area | Before (ce1) | Now (ce2) |
+|---|---|---|
+| Replay stopping mid-way | A single failed update to MSFS stopped the whole replay | Replay keeps going; it only stops if MSFS stays unreachable for about 3 seconds |
+| Play right after recording | Auto-record could start a new recording after the replay stopped or the aircraft was moved | Auto-record needs 10 s of idle time, resets on every replay, seek and flight load, ignores teleports and needs at least 3 m of real movement |
+| Formation aircraft taxiing | Formation aircraft floated above the ground and hopped every few seconds | On the ground they rest on their own landing gear (option **"Keep formation aircraft on their own wheels while on the ground"**, on by default) |
 
 ### Touchdown and ground replay (fixed)
 

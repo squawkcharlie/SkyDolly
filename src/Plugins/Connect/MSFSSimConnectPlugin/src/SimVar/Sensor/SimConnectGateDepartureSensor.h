@@ -20,6 +20,9 @@
 #pragma pack(push, 1)
 struct SimConnectGateDepartureSensor
 {
+    // Degrees
+    double latitude {0.0};
+    double longitude {0.0};
     // Knots
     double groundVelocity {0.0};
     std::int32_t simOnGround {0};
@@ -30,6 +33,8 @@ struct SimConnectGateDepartureSensor
 
     static inline void addToDataDefinition(HANDLE simConnectHandle, ::SIMCONNECT_DATA_DEFINITION_ID dataDefinitionId) noexcept
     {
+        ::SimConnect_AddToDataDefinition(simConnectHandle, dataDefinitionId, "PLANE LATITUDE", "Degrees", ::SIMCONNECT_DATATYPE_FLOAT64);
+        ::SimConnect_AddToDataDefinition(simConnectHandle, dataDefinitionId, "PLANE LONGITUDE", "Degrees", ::SIMCONNECT_DATATYPE_FLOAT64);
         ::SimConnect_AddToDataDefinition(simConnectHandle, dataDefinitionId, "GROUND VELOCITY", "Knots", ::SIMCONNECT_DATATYPE_FLOAT64);
         ::SimConnect_AddToDataDefinition(simConnectHandle, dataDefinitionId, "SIM ON GROUND", "Bool", ::SIMCONNECT_DATATYPE_INT32);
         ::SimConnect_AddToDataDefinition(simConnectHandle, dataDefinitionId, "PUSHBACK STATE", "Enum", ::SIMCONNECT_DATATYPE_INT32);

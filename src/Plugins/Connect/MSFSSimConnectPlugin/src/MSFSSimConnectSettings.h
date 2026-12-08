@@ -84,6 +84,13 @@ public:
     bool isGroundAltitudeCorrectionEnabled() const noexcept;
     void setGroundAltitudeCorrectionEnabled(bool enable) noexcept;
 
+    /*!
+     * Returns whether formation (AI) aircraft are placed on their own landing gear by the
+     * flight simulator while on the ground (instead of at the recorded altitude).
+     */
+    bool isAiGroundPlacementEnabled() const noexcept;
+    void setAiGroundPlacementEnabled(bool enable) noexcept;
+
 protected:
     void addSettingsExtn(Settings::KeyValues &keyValues) const noexcept override;
     void addKeysWithDefaultsExtn(Settings::KeysWithDefaults &keysWithDefaults) const noexcept override;
