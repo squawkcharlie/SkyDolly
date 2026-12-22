@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+- Auto-record on gate departure: optionally start recording automatically once the parked aircraft starts moving (pushback, GSX pushback or taxi out)
+  * Settings > Flight Simulator; re-arms whenever the aircraft is parked again for a few seconds; requires 10 seconds of idle time, ignores teleports and needs at least 3 m of sustained movement, so it does not trigger after a replay or seek
+- Option to (not) follow the flight simulator pause
+- Formation aircraft on the ground rest on their own landing gear instead of floating and hopping while taxiing (option, on by default)
+
+### Bug Fixes
+- Aircraft sinking into the runway at touchdown during replay: the ground altitude correction accumulated without bounds and was never reset; it is now optional (off by default), damped, capped and reset on replay start/seek/stop
+- Replay no longer stops mid-way when a single update to the flight simulator fails (only stops after ~3 seconds of continuous failures)
+- MSFS 2024: replay no longer flips between pause and play; only a full simulator pause (Pause_EX1) is followed, echoes of own pause requests are ignored
+
+### Improvements
+- Builds against the MSFS 2024 SimConnect SDK (still works with MSFS 2020)
+- Smoother replay: queued "frame" events are coalesced into a single update using a fresh timestamp
+- Lower memory usage: no vtable pointer per recorded sample, unused vector capacity is released after recording and loading
+- Memory is handed back to Windows after a replay ends, after a recording and when another flight is loaded or the flight is cleared (heap compaction, working set trim, SQLite cache release)
+
 ## 0.20.0
 
 ### New Features

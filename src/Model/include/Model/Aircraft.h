@@ -88,6 +88,11 @@ public:
 
     void clear() noexcept;
 
+    /*!
+     * Releases unused capacity of all sampled data (e.g. after recording).
+     */
+    void shrinkToFit() noexcept;
+
     bool operator==(const Aircraft &rhs) const noexcept;
     bool operator!=(const Aircraft &rhs) const noexcept;
 

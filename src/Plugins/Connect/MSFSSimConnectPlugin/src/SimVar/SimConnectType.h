@@ -41,6 +41,7 @@ namespace SimConnectType
         PositionAll,
         AttitudeAll,
         PositionAndAttitudeAi,
+        PositionAiGround,
         PositionAndAttitudeUser,
         PositionAndAttitudeAll,
         EngineUser,
@@ -69,7 +70,8 @@ namespace SimConnectType
         CabinLight,
         SimulationRate,
         // Sensors
-        ReplaySensor
+        ReplaySensor,
+        GateDepartureSensor
     };
 
     enum struct DataRequest: ::SIMCONNECT_DATA_REQUEST_ID {
@@ -102,6 +104,7 @@ namespace SimConnectType
         SimulationRate,
         // Sensors
         ReplaySensor,
+        GateDepartureSensor,
         // AI objects
         AiRemoveObject,
         AiReleaseControl,

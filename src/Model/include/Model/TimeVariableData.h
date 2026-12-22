@@ -36,7 +36,10 @@ struct MODEL_API TimeVariableData
     TimeVariableData(TimeVariableData &&rhs) = default;
     TimeVariableData &operator=(const TimeVariableData &rhs) = default;
     TimeVariableData &operator=(TimeVariableData &&rhs) = default;
-    virtual ~TimeVariableData() = default;
+    // Non-virtual on purpose: sample data is stored by value in large vectors and never
+    // deleted polymorphically; a virtual destructor would add a vtable pointer (8 bytes)
+    // to every single recorded sample.
+    ~TimeVariableData() = default;
 
     /*!
      * Defines the way (use case) the sampled data is accessed. A distinction is made for the seek access:

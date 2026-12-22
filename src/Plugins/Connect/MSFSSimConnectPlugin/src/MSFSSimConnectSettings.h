@@ -62,6 +62,35 @@ public:
     ConnectionType getConnectionType() const noexcept;
     void setConnectionType(ConnectionType connectionType) noexcept;
 
+    /*!
+     * Returns whether recording is to be started automatically as soon as the user aircraft
+     * starts moving away from its parking position (pushback or taxi out).
+     */
+    bool isAutoRecordOnGateDepartureEnabled() const noexcept;
+    void setAutoRecordOnGateDepartureEnabled(bool enable) noexcept;
+
+    /*!
+     * Returns whether replay/recording is paused whenever the flight simulator is paused
+     * (ESC menu / pause key). Active pause and the MSFS 2024 internal "sim pause" are ignored.
+     */
+    bool isFollowSimulatorPauseEnabled() const noexcept;
+    void setFollowSimulatorPauseEnabled(bool enable) noexcept;
+
+    /*!
+     * Returns whether the replayed user aircraft altitude is corrected while on the ground,
+     * based on the measured height above ground (useful when the scenery elevation differs
+     * from the recording). Off by default: the recorded altitude is replayed as is.
+     */
+    bool isGroundAltitudeCorrectionEnabled() const noexcept;
+    void setGroundAltitudeCorrectionEnabled(bool enable) noexcept;
+
+    /*!
+     * Returns whether formation (AI) aircraft are placed on their own landing gear by the
+     * flight simulator while on the ground (instead of at the recorded altitude).
+     */
+    bool isAiGroundPlacementEnabled() const noexcept;
+    void setAiGroundPlacementEnabled(bool enable) noexcept;
+
 protected:
     void addSettingsExtn(Settings::KeyValues &keyValues) const noexcept override;
     void addKeysWithDefaultsExtn(Settings::KeysWithDefaults &keysWithDefaults) const noexcept override;

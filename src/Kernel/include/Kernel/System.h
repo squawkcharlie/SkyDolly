@@ -43,6 +43,13 @@ public:
     static QString getUsername() noexcept;
 
     /*!
+     * Returns freed heap memory to the operating system and trims the working set of
+     * this process, so that memory released after a replay (or after closing a flight)
+     * is actually given back to Windows (and the flight simulator).
+     */
+    static void releaseUnusedMemory() noexcept;
+
+    /*!
      * Returns whether the application runs on Windows (e.g. 10 or 11).
      *
      * \return \c true if the operating system is Windows; \c false else

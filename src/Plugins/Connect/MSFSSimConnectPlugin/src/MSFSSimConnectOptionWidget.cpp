@@ -28,6 +28,7 @@
 #include <QStringBuilder>
 #include <QComboBox>
 #include <QPushButton>
+#include <QCheckBox>
 #include <QComboBox>
 #ifdef DEBUG
 #include <QDebug>
@@ -86,6 +87,10 @@ void MSFSSimConnectOptionWidget::accept() noexcept
     default:
         break;
     }
+    d->pluginSettings.setAutoRecordOnGateDepartureEnabled(ui->autoRecordCheckBox->isChecked());
+    d->pluginSettings.setFollowSimulatorPauseEnabled(ui->followPauseCheckBox->isChecked());
+    d->pluginSettings.setGroundAltitudeCorrectionEnabled(ui->groundCorrectionCheckBox->isChecked());
+    d->pluginSettings.setAiGroundPlacementEnabled(ui->aiGroundPlacementCheckBox->isChecked());
 }
 
 // PRIVATE
@@ -144,6 +149,10 @@ void MSFSSimConnectOptionWidget::updateUi() noexcept
     }
     const bool enabled = simConnectConfiguration && !SkyConnectManager::getInstance().isActive();
     ui->connectionComboBox->setEnabled(enabled);
+    ui->autoRecordCheckBox->setChecked(d->pluginSettings.isAutoRecordOnGateDepartureEnabled());
+    ui->followPauseCheckBox->setChecked(d->pluginSettings.isFollowSimulatorPauseEnabled());
+    ui->groundCorrectionCheckBox->setChecked(d->pluginSettings.isGroundAltitudeCorrectionEnabled());
+    ui->aiGroundPlacementCheckBox->setChecked(d->pluginSettings.isAiGroundPlacementEnabled());
 
     updateInfoText();
 }

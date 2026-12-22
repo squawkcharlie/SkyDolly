@@ -24,6 +24,12 @@
 #include <QtGlobal>
 #include <QString>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <malloc.h>
+#include <vector>
+#endif
+
 #include "System.h"
 
 // PUBLIC
@@ -37,4 +43,23 @@ QString System::getUsername() noexcept
         username = qEnvironmentVariable("USER");
     }
     return username;
+}
+
+void System::releaseUnusedMemory() noexcept
+{
+#ifdef Q_OS_WIN
+    // Return free blocks of the C runtime heap
+    ::_heapmin();
+    // Compact all process heaps (coalesces and decommits free blocks)
+    const DWORD heapCount = ::GetProcessHeaps(0, nullptr);
+    if (heapCount > 0) {
+        std::vector<HANDLE> heaps(heapCount);
+        const DWORD n = ::GetProcessHeaps(heapCount, heaps.data());
+        for (DWORD i = 0; i < n && i < heapCount; ++i) {
+            ::HeapCompact(heaps[i], 0);
+        }
+    }
+    // Trim the working set: pages not used anymore are handed back to the OS
+    ::SetProcessWorkingSetSize(::GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
+#endif
 }

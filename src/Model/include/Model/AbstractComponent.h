@@ -61,6 +61,24 @@ public:
     void setData(Data &&data) noexcept
     {
         m_data = std::move(data);
+        // Data loaded from the logbook is typically over-allocated (growth by doubling)
+        m_data.shrink_to_fit();
+    }
+
+    /*!
+     * Releases any unused capacity, e.g. after recording has finished.
+     */
+    void shrinkToFit() noexcept
+    {
+        m_data.shrink_to_fit();
+    }
+
+    /*!
+     * Returns the approximate number of bytes allocated for the sampled data.
+     */
+    std::size_t getAllocatedBytes() const noexcept
+    {
+        return m_data.capacity() * sizeof(T);
     }
 
     /*!
@@ -151,7 +169,8 @@ public:
 
     void clear() noexcept
     {
-        m_data.clear();
+        // Actually release the memory (std::vector::clear keeps the capacity)
+        Data().swap(m_data);
         m_currentTimestamp = TimeVariableData::InvalidTime;
         m_currentIndex = SkySearch::InvalidIndex;
     }
